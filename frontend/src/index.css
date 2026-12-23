@@ -1,0 +1,400 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    background-color: #080b19;
+    color: #f7f8ff;
+    color-scheme: dark;
+  }
+
+  body {
+    font-family: "Geist", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+    background-color: #080b19;
+    color: #f7f8ff;
+    overflow-x: hidden;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    min-height: 100vh;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #080b19;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #232a57;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #364182;
+  }
+}
+
+/* ---- Subtle cinema-grade ambient motion (GPU transforms/opacity only) ---- */
+@keyframes auroraDriftOne {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.34;
+  }
+  50% {
+    transform: translate3d(3.5%, 2.5%, 0) scale(1.06);
+    opacity: 0.46;
+  }
+}
+
+@keyframes auroraDriftTwo {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.28;
+  }
+  50% {
+    transform: translate3d(-4%, 3%, 0) scale(0.96);
+    opacity: 0.4;
+  }
+}
+
+@keyframes gradientShift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes shimmerSlide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+
+@keyframes wavePulse {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes waveIdleBreath {
+  0%, 100% {
+    transform: scaleY(0.55);
+    opacity: 0.38;
+  }
+  50% {
+    transform: scaleY(0.82);
+    opacity: 0.6;
+  }
+}
+
+@keyframes heroAurora {
+  0%, 100% {
+    transform: translate3d(-6%, -8%, 0) scale(1);
+    opacity: 0.42;
+  }
+  50% {
+    transform: translate3d(6%, 4%, 0) scale(1.08);
+    opacity: 0.58;
+  }
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes particleFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.25;
+  }
+  50% {
+    transform: translate3d(14px, -24px, 0) scale(1.25);
+    opacity: 0.72;
+  }
+}
+
+@keyframes gridDrift {
+  0% {
+    background-position: 0 0, 0 0;
+  }
+  100% {
+    background-position: 64px 64px, 64px 64px;
+  }
+}
+
+@keyframes ctaSheen {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-18deg);
+  }
+}
+
+@keyframes avatarRingSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes scanLineSweep {
+  0% {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+  15%, 85% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(420%);
+    opacity: 0;
+  }
+}
+
+.ambient-particle {
+  animation-name: particleFloat;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform, opacity;
+}
+
+.avatar-ring-spin {
+  animation: avatarRingSpin 9s linear infinite;
+  will-change: transform;
+}
+
+.scan-line {
+  animation: scanLineSweep 2.6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Pause ambient GPU animations when browser tab is hidden */
+.motion-paused .aurora-blob-1,
+.motion-paused .aurora-blob-2,
+.motion-paused .hero-aurora-orb,
+.motion-paused .float-slow,
+.motion-paused .ambient-particle,
+.motion-paused .studio-grid-overlay,
+.motion-paused .avatar-ring-spin,
+.motion-paused .wave-bar-idle,
+.motion-paused .text-electric-gradient {
+  animation-play-state: paused !important;
+}
+
+.aurora-blob-1 {
+  animation: auroraDriftOne 24s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.aurora-blob-2 {
+  animation: auroraDriftTwo 28s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.hero-aurora-orb {
+  animation: heroAurora 18s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.float-slow {
+  animation: floatSlow 7s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Ultra-fine film grain overlay eliminates dark gradient banding */
+.studio-noise {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.032'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+
+.studio-grid-overlay {
+  background-image:
+    linear-gradient(to right, rgba(200, 208, 231, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(200, 208, 231, 0.036) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse 85% 60% at 50% 0%, black 22%, transparent 100%);
+  animation: gridDrift 28s linear infinite;
+}
+
+.studio-timeline-grid {
+  background-image:
+    repeating-linear-gradient(
+      to right,
+      rgba(200, 208, 231, 0.06) 0,
+      rgba(200, 208, 231, 0.06) 1px,
+      transparent 1px,
+      transparent 28px
+    );
+}
+
+.hero-animated-mesh {
+  background:
+    radial-gradient(ellipse 70% 90% at 6% 0%, rgba(134, 87, 255, 0.36) 0%, transparent 60%),
+    radial-gradient(ellipse 58% 82% at 94% 100%, rgba(33, 213, 234, 0.28) 0%, transparent 58%),
+    radial-gradient(ellipse 55% 65% at 50% 0%, rgba(57, 123, 255, 0.26) 0%, transparent 62%),
+    radial-gradient(ellipse 45% 58% at 86% 14%, rgba(230, 78, 181, 0.2) 0%, transparent 58%),
+    linear-gradient(150deg, rgba(23, 27, 61, 0.96) 0%, rgba(13, 17, 40, 0.96) 100%);
+}
+
+.wave-bar {
+  transform-origin: center bottom;
+  animation: wavePulse var(--wave-dur, 1.4s) ease-in-out infinite;
+  animation-delay: var(--wave-delay, 0s);
+  will-change: transform;
+}
+
+.wave-bar-idle {
+  transform-origin: center bottom;
+  animation: waveIdleBreath var(--wave-dur, 4.2s) ease-in-out infinite;
+  animation-delay: var(--wave-delay, 0s);
+  will-change: transform, opacity;
+}
+
+.progress-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+  animation: shimmerSlide 2.1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora-blob-1,
+  .aurora-blob-2,
+  .hero-aurora-orb,
+  .float-slow,
+  .ambient-particle,
+  .studio-grid-overlay,
+  .avatar-ring-spin,
+  .scan-line,
+  .wave-bar,
+  .wave-bar-idle,
+  .text-electric-gradient,
+  .progress-shimmer::after,
+  .studio-btn-primary::after {
+    animation: none !important;
+  }
+}
+
+@layer components {
+  .studio-card {
+    @apply relative rounded-2xl border border-white/[0.1] bg-studio-card/85 shadow-card backdrop-blur-md transition-all duration-300;
+    box-shadow:
+      0 1px 0 0 rgba(255, 255, 255, 0.08) inset,
+      0 18px 42px -24px rgba(4, 6, 18, 0.88);
+  }
+
+  .studio-card-muted {
+    @apply relative rounded-2xl border border-white/[0.08] bg-studio-sidebar/80 backdrop-blur-md;
+    box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.04) inset;
+  }
+
+  /* Vibrant multi-color hairline rim */
+  .gradient-border-card {
+    position: relative;
+  }
+  .gradient-border-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: linear-gradient(
+      135deg,
+      rgba(134, 87, 255, 0.52) 0%,
+      rgba(57, 123, 255, 0.42) 34%,
+      rgba(33, 213, 234, 0.46) 68%,
+      rgba(230, 78, 181, 0.44) 100%
+    );
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+    opacity: 0.6;
+    transition: opacity 260ms ease;
+  }
+  .gradient-border-card:hover::before {
+    opacity: 0.95;
+  }
+
+  .studio-btn-primary {
+    @apply relative inline-flex items-center justify-center gap-2 overflow-hidden rounded-xl px-5 py-2.5 text-[13px] font-semibold text-white transition-all duration-200 hover:-translate-y-[1px] active:translate-y-0 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none;
+    background: linear-gradient(120deg, #8657ff 0%, #397bff 38%, #21d5ea 76%, #e64eb5 100%);
+    background-size: 220% 220%;
+    box-shadow:
+      0 1px 0 0 rgba(255, 255, 255, 0.34) inset,
+      0 12px 30px -10px rgba(134, 87, 255, 0.72),
+      0 0 22px -10px rgba(33, 213, 234, 0.5);
+    transition:
+      transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 220ms ease,
+      background-position 450ms ease,
+      filter 200ms ease;
+  }
+  .studio-btn-primary:hover:not(:disabled) {
+    background-position: 90% 50%;
+    box-shadow:
+      0 1px 0 0 rgba(255, 255, 255, 0.42) inset,
+      0 16px 38px -10px rgba(134, 87, 255, 0.85),
+      0 0 28px -8px rgba(230, 78, 181, 0.52);
+  }
+
+  .studio-btn-primary::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 38%;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(255, 255, 255, 0.34) 50%,
+      transparent 100%
+    );
+    transform: translateX(-140%) skewX(-18deg);
+    pointer-events: none;
+  }
+  .studio-btn-primary:hover:not(:disabled)::after {
+    animation: ctaSheen 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .studio-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-white/[0.12] bg-studio-elevated/70 px-4 py-2 text-[13px] font-medium text-studio-silver backdrop-blur-sm transition-all duration-200 hover:border-brand-cyan/45 hover:bg-studio-elevated hover:text-studio-white active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-45;
+    box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.06) inset;
+  }
+
+  .studio-input {
+    @apply w-full rounded-xl border border-white/[0.12] bg-[#0B0F26]/90 px-4 py-2.5 text-[13px] text-studio-white placeholder-studio-dim outline-none transition-all duration-200 focus:border-brand-cyan/70 focus:ring-2 focus:ring-brand-purple/25;
+  }
+
+  .studio-eyebrow {
+    @apply text-[10.5px] font-semibold uppercase tracking-[0.11em] text-studio-muted;
+  }
+
+  .text-electric-gradient {
+    @apply bg-gradient-to-r from-[#C4AEFF] via-[#7DE8FF] to-[#FF8DD8] bg-clip-text text-transparent;
+    background-size: 200% 100%;
+    animation: gradientShift 9s ease-in-out infinite;
+  }
+}
