@@ -55,6 +55,7 @@ import type {
 interface ShortsStudioPageProps {
   geminiConfigured?: boolean;
   onNavigate?: (page: NavPage) => void;
+  onOpenPublishingSettings?: () => void;
   onStudioChanged?: () => void;
 }
 
@@ -131,14 +132,17 @@ function StudioEmptyIllustration() {
 export function ShortsStudioPage({
   geminiConfigured = false,
   onNavigate,
+  onOpenPublishingSettings,
   onStudioChanged,
 }: ShortsStudioPageProps) {
   const [videos, setVideos] = useState<MediaLibraryRecord[]>([]);
   const [jobs, setJobs] = useState<ClipJobResponse[]>([]);
   const [clips, setClips] = useState<GeneratedClipResponse[]>([]);
   const [pubOverview, setPubOverview] = useState<PublishingOverviewResponse | null>(null);
+  const [pubOverviewError, setPubOverviewError] = useState<string | null>(null);
   const [musicCount, setMusicCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const hydratedClipPrivacyRef = useRef<number | null>(null);
 
   const [selectedClipId, setSelectedClipId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -176,6 +180,7 @@ export function ShortsStudioPage({
   const [approvingId, setApprovingId] = useState<number | null>(null);
   const [uploadingId, setUploadingId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [confirmPublicPublish, setConfirmPublicPublish] = useState(false);
 
   // Video player state
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -241,18 +246,28 @@ export function ShortsStudioPage({
   const loadAll = useCallback(async (signal?: AbortSignal) => {
     try {
       await api.ensureSession(signal);
-      const [libRes, jobsRes, clipsRes, musicRes, pubRes] = await Promise.all([
+      const [libRes, jobsRes, clipsRes, musicRes] = await Promise.all([
         api.listMediaLibrary(signal),
         api.listClipJobs(signal),
         api.listGeneratedClips(signal),
         api.listMusicTracks(signal),
-        api.getPublishingOverview(signal).catch(() => null),
       ]);
       setVideos(libRes.items);
       setJobs(jobsRes.items);
       setClips(clipsRes.items);
       setMusicCount(musicRes.length);
-      if (pubRes) setPubOverview(pubRes);
+      try {
+        const pubRes = await api.getPublishingOverview(signal);
+        setPubOverview(pubRes);
+        setPubOverviewError(null);
+      } catch (pubErr) {
+        if (pubErr instanceof DOMException && pubErr.name === "AbortError") return;
+        setPubOverviewError(
+          pubErr instanceof Error
+            ? pubErr.message
+            : "Could not load publishing settings.",
+        );
+      }
       setSelectedVideoId((prev) => {
         if (prev && libRes.items.some((v) => v.youtube_video_id === prev)) return prev;
         return libRes.items.find((v) => v.has_authorized_media)?.youtube_video_id ?? libRes.items[0]?.youtube_video_id ?? "";
@@ -272,6 +287,22 @@ export function ShortsStudioPage({
     const controller = new AbortController();
     void loadAll(controller.signal);
     return () => controller.abort();
+  }, [loadAll]);
+
+  // Refresh latest publishing settings whenever window/tab regains focus
+  useEffect(() => {
+    const refreshSettings = () => {
+      void loadAll();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") refreshSettings();
+    };
+    window.addEventListener("focus", refreshSettings);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", refreshSettings);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [loadAll]);
 
   useEffect(() => {
@@ -295,11 +326,29 @@ export function ShortsStudioPage({
     setEditPrivacy(pub?.privacy_status ?? "private");
     setEditCategory(pub?.category_id ?? "22");
     setEditMadeForKids(Boolean(pub?.made_for_kids));
+    hydratedClipPrivacyRef.current = pub ? selectedClip.id : null;
     setIsPlaying(false);
     setIsBuffering(false);
     setCurrentTime(0);
     setVideoDuration(selectedClip.duration_seconds);
   }, [selectedClip?.id]);
+
+  // Hydrate clip metadata once pubOverview arrives after initial mount (never overwrites user edits)
+  useEffect(() => {
+    if (!selectedClip || !pubOverview) return;
+    if (hydratedClipPrivacyRef.current === selectedClip.id) return;
+    const pub = pubMap.get(selectedClip.id);
+    if (!pub) return;
+    setEditTitle(pub.title);
+    setEditDescription(pub.description);
+    setEditHashtags(pub.hashtags);
+    setEditTags(pub.tags ?? []);
+    setEditThumbnailText(pub.thumbnail_text ?? "");
+    setEditPrivacy(pub.privacy_status);
+    setEditCategory(pub.category_id);
+    setEditMadeForKids(Boolean(pub.made_for_kids));
+    hydratedClipPrivacyRef.current = selectedClip.id;
+  }, [selectedClip?.id, pubOverview, pubMap]);
 
   // Keep video element volume synced
   useEffect(() => {
@@ -467,10 +516,14 @@ export function ShortsStudioPage({
     }
   };
 
-  const handleUploadNow = async () => {
+  const executeUploadNow = async (confirmedPublic: boolean) => {
     if (!selectedClip) return;
     if (!channelConnected || !hasUploadScope) {
       onNavigate?.("youtube-channel");
+      return;
+    }
+    if (editPrivacy === "public" && !allowPublic) {
+      pushFeedback("error", "Public publishing is locked. Enable 'Allow Public Publishing' in Auto Publishing settings first.");
       return;
     }
     if (publicRequiresApproval) {
@@ -489,9 +542,13 @@ export function ShortsStudioPage({
         category_id: editCategory,
         privacy_status: editPrivacy,
         made_for_kids: editMadeForKids,
-        confirm_public: editPrivacy === "public" && allowPublic,
+        confirm_public: confirmedPublic,
       })) as { youtube_video_url?: string };
-      pushFeedback("success", `Uploaded Short #${selectedClip.id} to YouTube (${editPrivacy}).`, res?.youtube_video_url);
+      pushFeedback(
+        "success",
+        `Upload queued for Short #${selectedClip.id} (${editPrivacy}). Checking YouTube status…`,
+        res?.youtube_video_url,
+      );
       await loadAll();
       onStudioChanged?.();
     } catch (err) {
@@ -499,6 +556,27 @@ export function ShortsStudioPage({
     } finally {
       setUploadingId(null);
     }
+  };
+
+  const handleUploadNow = async () => {
+    if (!selectedClip) return;
+    if (!channelConnected || !hasUploadScope) {
+      onNavigate?.("youtube-channel");
+      return;
+    }
+    if (editPrivacy === "public") {
+      if (!allowPublic) {
+        pushFeedback("error", "Public publishing is locked. Enable 'Allow Public Publishing' in Auto Publishing settings first.");
+        return;
+      }
+      if (publicRequiresApproval) {
+        pushFeedback("error", "Approve this clip before publishing publicly to YouTube.");
+        return;
+      }
+      setConfirmPublicPublish(true);
+      return;
+    }
+    await executeUploadNow(false);
   };
 
   const handleAddHashtag = () => {
@@ -1263,12 +1341,60 @@ export function ShortsStudioPage({
                             <option value="private">Private (Safe Default)</option>
                             <option value="unlisted">Unlisted</option>
                             <option value="public" disabled={!allowPublic}>
-                              Public{!allowPublic ? " (Locked in Auto Publishing)" : ""}
+                              Public{!allowPublic ? " (Locked — enable in Auto Publishing)" : ""}
                             </option>
                           </select>
-                          {publicRequiresApproval && (
-                            <p className="mt-1.5 text-[11px] text-[#F2C46D]">
-                              Manual approval is required before public publishing.
+
+                          {pubOverviewError && (
+                            <div className="mt-2 rounded-lg border border-rose-400/25 bg-rose-400/[0.08] px-3 py-2 text-[11px] leading-relaxed text-rose-200">
+                              <p>Failed to load publishing settings: {pubOverviewError}</p>
+                              <button
+                                type="button"
+                                onClick={() => void loadAll()}
+                                className="mt-1 inline-flex items-center gap-1 font-semibold text-[#98F1FB] hover:underline"
+                              >
+                                Retry
+                              </button>
+                            </div>
+                          )}
+
+                          {!pubOverviewError && !allowPublic && (
+                            <div className="mt-2 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] px-3 py-2 text-[11px] leading-relaxed text-[#FAD996]">
+                              <p>
+                                Public publishing is disabled for safety. Enable{" "}
+                                <strong className="font-semibold text-white">Allow Public Publishing</strong>{" "}
+                                inside <em>Auto Publishing → Automation Settings</em> to unlock this option.
+                              </p>
+                              <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onOpenPublishingSettings
+                                      ? onOpenPublishingSettings()
+                                      : onNavigate?.("auto-publishing")
+                                  }
+                                  className="inline-flex items-center gap-1 font-semibold text-[#98F1FB] hover:underline"
+                                >
+                                  Open Auto Publishing Settings
+                                  <ExternalLink className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void loadAll()}
+                                  className="text-studio-silver hover:text-white hover:underline"
+                                >
+                                  Refresh Settings
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {allowPublic && editPrivacy === "public" && (
+                            <p className="mt-1.5 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.06] px-2.5 py-1.5 text-[11px] leading-relaxed text-emerald-200">
+                              Public videos are visible to everyone on YouTube.{" "}
+                              {publicRequiresApproval
+                                ? "Explicit clip approval is required before publishing."
+                                : "You will confirm before publishing."}
                             </p>
                           )}
                         </div>
@@ -1311,6 +1437,14 @@ export function ShortsStudioPage({
                               {(selectedPub?.upload_state ?? "awaiting_upload").replace(/_/g, " ")}
                             </StatusBadge>
                           </div>
+                          {selectedPub?.uploaded_privacy_status && (
+                            <div className="flex items-center justify-between pt-0.5">
+                              <span className="text-studio-dim">YouTube Privacy</span>
+                              <span className="font-mono text-[10.5px] capitalize text-studio-silver">
+                                {selectedPub.uploaded_privacy_status}
+                              </span>
+                            </div>
+                          )}
                           {selectedPub?.uploaded_video_url && (
                             <a
                               href={selectedPub.uploaded_video_url}
@@ -1354,7 +1488,14 @@ export function ShortsStudioPage({
                       <button
                         type="button"
                         onClick={() => void handleUploadNow()}
-                        disabled={uploadingId === selectedClip.id || publicRequiresApproval}
+                        disabled={
+                          uploadingId === selectedClip.id ||
+                          publicRequiresApproval ||
+                          (editPrivacy === "public" && !allowPublic) ||
+                          selectedPub?.upload_state === "uploaded" ||
+                          selectedPub?.upload_state === "uploading" ||
+                          selectedPub?.upload_state === "queued"
+                        }
                         className="studio-btn-primary py-2 text-[12px]"
                       >
                         {uploadingId === selectedClip.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UploadCloud className="h-3.5 w-3.5" />}
@@ -1475,6 +1616,60 @@ export function ShortsStudioPage({
           )}
         </div>
       )}
+
+      {/* Public Publish Confirmation Modal */}
+      <AnimatePresence>
+        {confirmPublicPublish && selectedClip && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setConfirmPublicPublish(false)}
+              className="fixed inset-0 bg-black/75 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 4 }}
+              transition={{ duration: 0.2, ease: STUDIO_EASE }}
+              className="relative z-10 w-full max-w-md space-y-4 rounded-2xl border border-amber-400/25 bg-[#0D1221] p-6 shadow-2xl"
+            >
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/35 bg-amber-400/12 text-[#FAD996]">
+                  <ShieldAlert className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-[17px] font-bold text-studio-white">Publish Publicly to YouTube?</h3>
+                  <p className="mt-1 text-[12.5px] leading-relaxed text-studio-muted">
+                    <strong className="text-studio-white">{editTitle || selectedClip.title}</strong> will be uploaded with{" "}
+                    <strong className="text-emerald-300">Public</strong> visibility and can be watched by everyone on YouTube.
+                  </p>
+                </div>
+              </div>
+              <p className="rounded-xl border border-white/[0.07] bg-studio-sidebar/80 px-3.5 py-2.5 text-[11.5px] text-studio-silver">
+                After upload, ClipPulse AI verifies the actual privacy status returned by YouTube and records it in Upload History.
+              </p>
+              <div className="flex justify-end gap-2.5 pt-1">
+                <button type="button" onClick={() => setConfirmPublicPublish(false)} className="studio-btn-secondary">
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmPublicPublish(false);
+                    void executeUploadNow(true);
+                  }}
+                  className="studio-btn-primary"
+                >
+                  <UploadCloud className="h-4 w-4" />
+                  Confirm Public Upload
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Delete Confirmation Modal */}
       <AnimatePresence>

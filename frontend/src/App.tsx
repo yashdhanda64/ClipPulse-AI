@@ -34,7 +34,13 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [autoPubTabRequest, setAutoPubTabRequest] = useState<{ tab: "queue" | "settings"; seq: number } | null>(null);
   const toastIdRef = useRef(1);
+
+  const openAutoPublishingTab = useCallback((tab: "queue" | "settings") => {
+    setAutoPubTabRequest((prev) => ({ tab, seq: (prev?.seq ?? 0) + 1 }));
+    setActivePage("auto-publishing");
+  }, []);
 
   const dismissToast = useCallback((id: number) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -129,6 +135,7 @@ export default function App() {
           <ShortsStudioPage
             geminiConfigured={health?.integrations.gemini_configured ?? false}
             onNavigate={setActivePage}
+            onOpenPublishingSettings={() => openAutoPublishingTab("settings")}
             onStudioChanged={() => void loadData()}
           />
         );
@@ -137,6 +144,7 @@ export default function App() {
       case "auto-publishing":
         return (
           <AutoPublishingPage
+            initialTabRequest={autoPubTabRequest}
             onNavigate={setActivePage}
             onPublishingChanged={() => void loadData()}
           />

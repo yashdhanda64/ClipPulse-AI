@@ -7,11 +7,14 @@ import type {
   DashboardSummaryResponse,
   GeneratedClipListResponse,
   GeneratedMetadataResponse,
+  HardwareProfileResponse,
   HealthResponse,
   MediaImportResponse,
   MediaLibraryListResponse,
   MediaLibraryRecord,
   PrivacyStatus,
+  ProcessingMode,
+  ProcessingSettings,
   PublishingOverviewResponse,
   PublishingSettings,
   RemixActivityItem,
@@ -183,6 +186,31 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  resumeClipJob: (jobId: number) =>
+    fetchJson<ClipJobResponse>(`/api/studio/jobs/${jobId}/resume`, {
+      method: "POST",
+    }),
+
+  getHardwareProfile: (signal?: AbortSignal) =>
+    fetchJson<HardwareProfileResponse>("/api/studio/hardware", {
+      method: "GET",
+      cache: "no-store",
+      signal,
+    }),
+
+  getProcessingSettings: (signal?: AbortSignal) =>
+    fetchJson<ProcessingSettings>("/api/studio/processing-settings", {
+      method: "GET",
+      cache: "no-store",
+      signal,
+    }),
+
+  updateProcessingSettings: (processing_mode: ProcessingMode) =>
+    fetchJson<ProcessingSettings>("/api/studio/processing-settings", {
+      method: "PUT",
+      body: JSON.stringify({ processing_mode }),
+    }),
+
   listClipJobs: (signal?: AbortSignal) =>
     fetchJson<ClipJobListResponse>("/api/studio/jobs", {
       method: "GET",
@@ -240,6 +268,14 @@ export const api = {
   getPublishingOverview: (signal?: AbortSignal) =>
     fetchJson<PublishingOverviewResponse>("/api/publishing/overview", {
       method: "GET",
+      cache: "no-store",
+      signal,
+    }),
+
+  getPublishingSettings: (signal?: AbortSignal) =>
+    fetchJson<PublishingSettings>("/api/publishing/settings", {
+      method: "GET",
+      cache: "no-store",
       signal,
     }),
 

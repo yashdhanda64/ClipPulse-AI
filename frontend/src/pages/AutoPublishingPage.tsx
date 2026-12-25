@@ -43,6 +43,7 @@ import type {
 } from "../types/api";
 
 interface AutoPublishingPageProps {
+  initialTabRequest?: { tab: "queue" | "settings"; seq: number } | null;
   onNavigate?: (page: NavPage) => void;
   onPublishingChanged?: () => void;
 }
@@ -102,15 +103,23 @@ function dateKeyInTz(date: Date, tz: string): string {
 }
 
 export function AutoPublishingPage({
+  initialTabRequest,
   onNavigate,
   onPublishingChanged,
 }: AutoPublishingPageProps) {
-  const [tab, setTab] = useState<AutoTab>("queue");
+  const [tab, setTab] = useState<AutoTab>(() => initialTabRequest?.tab ?? "queue");
+
+  useEffect(() => {
+    if (initialTabRequest) {
+      setTab(initialTabRequest.tab);
+    }
+  }, [initialTabRequest?.seq]);
   const [overview, setOverview] = useState<PublishingOverviewResponse | null>(null);
   const [history, setHistory] = useState<UploadHistoryItem[]>([]);
   const [settingsDraft, setSettingsDraft] = useState<PublishingSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [confirmAllowPublicModal, setConfirmAllowPublicModal] = useState(false);
 
   // Calendar state
   const [calView, setCalView] = useState<CalendarView>("month");
@@ -167,7 +176,11 @@ export function AutoPublishingPage({
       const saved = await api.updatePublishingSettings(next);
       setSettingsDraft(saved);
       await loadData();
-      setFeedback({ tone: "success", message: "Automation settings saved." });
+      onPublishingChanged?.();
+      setFeedback({
+        tone: "success",
+        message: `Settings saved — Auto Publishing: ${saved.auto_publish_enabled ? "ON" : "OFF"} · Allow Public Publishing: ${saved.allow_public_publishing ? "ON" : "OFF"}.`,
+      });
     } catch (err) {
       setFeedback({ tone: "error", message: err instanceof Error ? err.message : "Failed to save settings." });
     } finally {
@@ -340,6 +353,12 @@ export function AutoPublishingPage({
               )}
               <StatusBadge tone={autoEnabled && !queuePaused ? "emerald" : "amber"} dot pulse={autoEnabled && !queuePaused}>
                 {queuePaused ? "Queue Paused" : autoEnabled ? "Automation Active" : "Auto Publish OFF (Safe Default)"}
+              </StatusBadge>
+              <StatusBadge
+                tone={overview?.settings.allow_public_publishing ? "emerald" : "neutral"}
+                dot
+              >
+                {overview?.settings.allow_public_publishing ? "Public: Allowed" : "Public: Locked"}
               </StatusBadge>
               <StatusBadge tone="neutral">
                 {overview?.settings.uploads_used_today ?? 0} / {overview?.settings.max_uploads_per_day ?? 2} today
@@ -533,6 +552,7 @@ export function AutoPublishingPage({
                 settings={overview.settings}
                 canUpload={Boolean(channel?.connected && overview.has_upload_scope)}
                 onNotify={setFeedback}
+                onOpenSettings={() => setTab("settings")}
                 onReschedule={() => {
                   setRescheduleTarget(clip);
                   setRescheduleInput("");
@@ -776,19 +796,28 @@ export function AutoPublishingPage({
                 }
               />
               <SettingRow
-                title="Allow Public Automated Publishing"
-                description="Explicit opt-in required before Public privacy can be selected."
+                title="Allow Public Publishing"
+                description="Default OFF. Enable to unlock Public as a privacy option in Shorts Studio and Auto Publishing. Public videos are visible to everyone on YouTube."
                 control={
                   <SpringSwitch
                     checked={settingsDraft.allow_public_publishing}
                     disabled={savingSettings}
-                    onChange={(v) =>
-                      setSettingsDraft({
-                        ...settingsDraft,
-                        allow_public_publishing: v,
-                        default_privacy_status: !v && settingsDraft.default_privacy_status === "public" ? "private" : settingsDraft.default_privacy_status,
-                      })
-                    }
+                    onChange={(v) => {
+                      if (v) {
+                        setConfirmAllowPublicModal(true);
+                      } else {
+                        const updated: PublishingSettings = {
+                          ...settingsDraft,
+                          allow_public_publishing: false,
+                          default_privacy_status:
+                            settingsDraft.default_privacy_status === "public"
+                              ? "private"
+                              : settingsDraft.default_privacy_status,
+                        };
+                        setSettingsDraft(updated);
+                        void handleSaveSettings(updated);
+                      }
+                    }}
                   />
                 }
               />
@@ -848,8 +877,15 @@ export function AutoPublishingPage({
                 >
                   <option value="private">Private</option>
                   <option value="unlisted">Unlisted</option>
-                  <option value="public" disabled={!settingsDraft.allow_public_publishing}>Public</option>
+                  <option value="public" disabled={!settingsDraft.allow_public_publishing}>
+                    Public{!settingsDraft.allow_public_publishing ? " (Locked)" : ""}
+                  </option>
                 </select>
+                {!settingsDraft.allow_public_publishing && (
+                  <p className="mt-1 text-[10.5px] text-studio-dim">
+                    Turn on Allow Public Publishing above to unlock Public.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -949,8 +985,18 @@ export function AutoPublishingPage({
                     </div>
                     <div className="min-w-0">
                       <p className="truncate text-[13.5px] font-semibold text-studio-white">{item.title}</p>
-                      <div className="mt-0.5 flex flex-wrap gap-x-3 text-[11px] text-studio-muted">
-                        <span className="capitalize">{item.privacy_status}</span>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-studio-muted">
+                        <StatusBadge
+                          tone={
+                            item.privacy_status === "public"
+                              ? "emerald"
+                              : item.privacy_status === "unlisted"
+                                ? "amber"
+                                : "neutral"
+                          }
+                        >
+                          {item.privacy_status}
+                        </StatusBadge>
                         {item.youtube_video_id && <span className="font-mono text-studio-silver">{item.youtube_video_id}</span>}
                         <span>{item.completed_at_ist ?? item.created_at}</span>
                       </div>
@@ -975,6 +1021,68 @@ export function AutoPublishingPage({
         </section>
       )}
 
+      {/* Confirm Allow Public Publishing Modal */}
+      <AnimatePresence>
+        {confirmAllowPublicModal && settingsDraft && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setConfirmAllowPublicModal(false)}
+              className="fixed inset-0 bg-black/75 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 4 }}
+              transition={{ duration: 0.2, ease: STUDIO_EASE }}
+              className="studio-card relative z-10 w-full max-w-md space-y-4 border-amber-400/25 p-6"
+            >
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-400/35 bg-amber-400/12 text-[#FAD996]">
+                  <ShieldAlert className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-[17px] font-bold text-studio-white">Enable Public Publishing?</h3>
+                  <p className="mt-1 text-[12.5px] leading-relaxed text-studio-muted">
+                    Public YouTube videos are <strong className="text-studio-white">visible to everyone</strong>, can appear in search results, and can be shared immediately once uploaded.
+                  </p>
+                </div>
+              </div>
+              <ul className="space-y-1.5 rounded-xl border border-white/[0.07] bg-studio-sidebar/80 px-4 py-3 text-[11.5px] text-studio-silver">
+                <li>• Unlocks the <strong>Public</strong> option in Shorts Studio and Auto Publishing.</li>
+                <li>• Explicit clip approval is still required before every public upload.</li>
+                <li>• Existing uploaded videos will <strong>not</strong> have their privacy changed.</li>
+              </ul>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setConfirmAllowPublicModal(false)}
+                  className="studio-btn-secondary"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={savingSettings}
+                  onClick={() => {
+                    const updated: PublishingSettings = { ...settingsDraft, allow_public_publishing: true };
+                    setConfirmAllowPublicModal(false);
+                    setSettingsDraft(updated);
+                    void handleSaveSettings(updated);
+                  }}
+                  className="studio-btn-primary"
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  Enable Public Publishing
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
       {/* Reschedule Modal */}
       <AnimatePresence>
         {rescheduleTarget && (
@@ -990,6 +1098,9 @@ export function AutoPublishingPage({
               <h3 className="text-[17px] font-bold text-studio-white">Reschedule Upload</h3>
               <p className="text-[12.5px] text-studio-muted">
                 Choose a new date & time in <span className="font-mono text-studio-white">{tzName}</span> for <strong className="text-studio-white">{rescheduleTarget.title}</strong>.
+              </p>
+              <p className="rounded-xl border border-brand-cyan/20 bg-brand-cyan/[0.06] px-3.5 py-2.5 text-[11.5px] leading-relaxed text-studio-silver">
+                YouTube requires scheduled uploads to be uploaded initially as <strong className="text-white">Private</strong> with <code className="font-mono text-[#98F1FB]">status.publishAt</code> set to your chosen future timestamp. ClipPulse AI confirms the scheduled status via the YouTube API.
               </p>
               <input
                 type="datetime-local"
@@ -1117,6 +1228,7 @@ function QueueClipCard({
   settings,
   canUpload,
   onNotify,
+  onOpenSettings,
   onReschedule,
   onChanged,
 }: {
@@ -1125,6 +1237,7 @@ function QueueClipCard({
   settings: PublishingSettings;
   canUpload: boolean;
   onNotify: (n: { tone: "success" | "error"; message: string }) => void;
+  onOpenSettings: () => void;
   onReschedule: () => void;
   onChanged: () => void;
 }) {
@@ -1135,7 +1248,10 @@ function QueueClipCard({
   const [categoryId, setCategoryId] = useState(clip.category_id || "22");
   const [privacy, setPrivacy] = useState<PrivacyStatus>(clip.privacy_status || "private");
   const [madeForKids, setMadeForKids] = useState(clip.made_for_kids);
+  const [confirmPublicUpload, setConfirmPublicUpload] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+
+  const displayedPrivacy = clip.uploaded_privacy_status ?? privacy;
 
   const parseTags = (raw: string) => raw.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
   const isDone = clip.upload_state === "uploaded" || clip.upload_state === "scheduled";
@@ -1178,7 +1294,7 @@ function QueueClipCard({
                 >
                   {clip.upload_state.replace(/_/g, " ")}
                 </StatusBadge>
-                <StatusBadge tone="neutral">{privacy}</StatusBadge>
+                <StatusBadge tone="neutral">{displayedPrivacy}</StatusBadge>
                 {clip.retry_count > 0 && <StatusBadge tone="amber">Retry {clip.retry_count}/3</StatusBadge>}
               </div>
 
@@ -1253,9 +1369,19 @@ function QueueClipCard({
                     <select value={privacy} onChange={(e) => setPrivacy(e.target.value as PrivacyStatus)} className="studio-input py-1.5 text-[12px]">
                       <option value="private">Private</option>
                       <option value="unlisted">Unlisted</option>
-                      <option value="public" disabled={!settings.allow_public_publishing}>Public</option>
+                      <option value="public" disabled={!settings.allow_public_publishing}>
+                        Public{!settings.allow_public_publishing ? " (Locked)" : ""}
+                      </option>
                     </select>
                   </div>
+                  {!settings.allow_public_publishing && (
+                    <p className="text-[11px] text-[#FAD996]">
+                      Public publishing is locked.{" "}
+                      <button type="button" onClick={onOpenSettings} className="font-semibold text-[#98F1FB] hover:underline">
+                        Enable Allow Public Publishing in Automation Settings
+                      </button>
+                    </p>
+                  )}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="flex cursor-pointer items-center gap-2 text-[12px] text-studio-silver">
                       <input type="checkbox" checked={madeForKids} onChange={(e) => setMadeForKids(e.target.checked)} className="rounded accent-[#8957FF]" />
@@ -1366,8 +1492,17 @@ function QueueClipCard({
                   </button>
                   <button
                     type="button"
-                    disabled={busy !== null || !canUpload || (settings.manual_approval_required && !clip.approved)}
-                    onClick={() =>
+                    disabled={
+                      busy !== null ||
+                      !canUpload ||
+                      (settings.manual_approval_required && !clip.approved) ||
+                      (privacy === "public" && (!settings.allow_public_publishing || !clip.approved))
+                    }
+                    onClick={() => {
+                      if (privacy === "public") {
+                        setConfirmPublicUpload(true);
+                        return;
+                      }
                       void runAction("upload", async () => {
                         await api.uploadClipNow(clip.id, {
                           title,
@@ -1377,17 +1512,57 @@ function QueueClipCard({
                           category_id: categoryId,
                           privacy_status: privacy,
                           made_for_kids: madeForKids,
-                          confirm_public: privacy === "public" && settings.allow_public_publishing,
+                          confirm_public: false,
                         });
-                        onNotify({ tone: "success", message: `Upload started for Clip #${clip.id}.` });
-                      })
-                    }
+                        onNotify({ tone: "success", message: `Upload queued for Clip #${clip.id} (${privacy}). Checking YouTube status…` });
+                      });
+                    }}
                     className="studio-btn-primary py-1.5 text-[12px]"
                   >
                     {busy === "upload" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UploadCloud className="h-3.5 w-3.5" />}
                     Publish Now
                   </button>
                 </>
+              )}
+
+              {confirmPublicUpload && !isDone && !isUploading && (
+                <div className="w-full rounded-xl border border-amber-400/25 bg-amber-400/[0.07] p-3 text-[12px] text-[#FAD996]">
+                  <p>
+                    Public videos are visible to everyone on YouTube. Confirm publishing{" "}
+                    <strong className="text-white">{title}</strong> publicly?
+                  </p>
+                  <div className="mt-2 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmPublicUpload(false)}
+                      className="studio-btn-secondary py-1 text-[11.5px]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmPublicUpload(false);
+                        void runAction("upload", async () => {
+                          await api.uploadClipNow(clip.id, {
+                            title,
+                            description,
+                            hashtags: parseTags(hashtagsText),
+                            tags: clip.tags,
+                            category_id: categoryId,
+                            privacy_status: "public",
+                            made_for_kids: madeForKids,
+                            confirm_public: true,
+                          });
+                          onNotify({ tone: "success", message: `Public upload queued for Clip #${clip.id}. Checking YouTube status…` });
+                        });
+                      }}
+                      className="studio-btn-primary py-1 text-[11.5px]"
+                    >
+                      Confirm Public Upload
+                    </button>
+                  </div>
+                </div>
               )}
 
               {clip.latest_job_id && clip.upload_state !== "uploaded" && clip.upload_state !== "uploading" && (

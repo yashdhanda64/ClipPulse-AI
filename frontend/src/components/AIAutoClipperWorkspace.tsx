@@ -38,6 +38,7 @@ import type {
   MediaImportResponse,
   MediaLibraryRecord,
   NavPage,
+  ProcessingMode,
   UrlHistoryItem,
 } from "../types/api";
 import { AudioWaveform } from "./AudioWaveform";
@@ -180,6 +181,7 @@ export function AIAutoClipperWorkspace({
   const [enableSubtitles, setEnableSubtitles] = useState(true);
   const [enableProgressBar, setEnableProgressBar] = useState(true);
   const [enableMusic, setEnableMusic] = useState(false);
+  const [processingMode, setProcessingMode] = useState<ProcessingMode>("fast");
   const [musicCount, setMusicCount] = useState(0);
   const [launching, setLaunching] = useState(false);
 
@@ -189,15 +191,17 @@ export function AIAutoClipperWorkspace({
 
   const loadWorkspace = useCallback(async (signal?: AbortSignal) => {
     try {
-      const [libRes, histRes, jobsRes, musicRes] = await Promise.all([
+      const [libRes, histRes, jobsRes, musicRes, procRes] = await Promise.all([
         api.listMediaLibrary(signal),
         api.listUrlHistory(signal),
         api.listClipJobs(signal),
         api.listMusicTracks(signal),
+        api.getProcessingSettings(signal).catch(() => null),
       ]);
       setLibrary(libRes.items);
       setUrlHistory(histRes.items);
       setMusicCount(musicRes.length);
+      if (procRes) setProcessingMode(procRes.processing_mode);
 
       if (!autoSelectedRef.current) {
         autoSelectedRef.current = true;
@@ -393,6 +397,7 @@ export function AIAutoClipperWorkspace({
         enable_progress_bar: enableProgressBar,
         enable_background_music: enableMusic,
         composition_mode: compositionMode,
+        processing_mode: processingMode,
       });
       setActiveJob(job);
       setLatestJob(job);
@@ -964,6 +969,37 @@ export function AIAutoClipperWorkspace({
                   <option value="center_crop">Center Crop (Fill 9:16)</option>
                   <option value="blur_fit">Blur Fit (Keep Full Frame)</option>
                 </select>
+              </div>
+            </div>
+
+            {/* Processing Mode (Hardware-Adaptive) */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-[12px] font-semibold text-studio-white">Processing Mode</label>
+                <span className="text-[11px] text-studio-dim">Optimized for Core i5 / 8 GB RAM</span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: "fast", label: "Fast", hint: "Default · Low RAM" },
+                    { id: "balanced", label: "Balanced", hint: "Higher quality" },
+                    { id: "high_quality", label: "High Quality", hint: "Slower encode" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setProcessingMode(opt.id)}
+                    className={`rounded-xl border px-2.5 py-2 text-center transition-all duration-150 ${
+                      processingMode === opt.id
+                        ? "border-brand-cyan/70 bg-brand-cyan/18 text-white"
+                        : "border-white/[0.08] bg-studio-sidebar text-studio-muted hover:border-white/[0.16] hover:text-studio-white"
+                    }`}
+                  >
+                    <p className="text-[12px] font-semibold">{opt.label}</p>
+                    <p className="text-[9.5px] text-studio-dim">{opt.hint}</p>
+                  </button>
+                ))}
               </div>
             </div>
 

@@ -184,6 +184,40 @@ export type AllowedNumClips = number;
 export type AllowedClipDuration = 15 | 30 | 45 | 60;
 export type AllowedLanguage = "hi" | "en" | "auto";
 export type CompositionMode = "center_crop" | "blur_fit";
+export type ProcessingMode = "fast" | "balanced" | "high_quality";
+
+export interface VerifiedEncoderInfo {
+  name: string;
+  is_hardware: boolean;
+  probe_seconds: number;
+}
+
+export interface HardwareProfileResponse {
+  cpu_model: string;
+  physical_cores: number;
+  logical_processors: number;
+  total_ram_gb: number;
+  available_ram_gb: number;
+  process_rss_mb: number;
+  process_peak_rss_mb: number;
+  gpus: string[];
+  cuda_available: boolean;
+  cuda_device_count: number;
+  verified_encoders: VerifiedEncoderInfo[];
+  recommended_encoder: string;
+  recommended_mode: ProcessingMode;
+  recommended_cpu_threads: number;
+  max_concurrent_jobs: number;
+  active_heavy_jobs: number;
+  ffmpeg_available: boolean;
+  processing_mode: ProcessingMode;
+}
+
+export interface ProcessingSettings {
+  processing_mode: ProcessingMode;
+  max_concurrent_jobs: number;
+  updated_at?: string | null;
+}
 
 export interface CreateClipJobPayload {
   youtube_video_id: string;
@@ -194,6 +228,7 @@ export interface CreateClipJobPayload {
   enable_progress_bar: boolean;
   enable_background_music: boolean;
   composition_mode: CompositionMode;
+  processing_mode?: ProcessingMode;
 }
 
 export interface ClipJobResponse {
@@ -212,6 +247,13 @@ export interface ClipJobResponse {
   enable_progress_bar: boolean;
   enable_background_music: boolean;
   composition_mode: string;
+  processing_mode?: string;
+  encoder_used?: string | null;
+  transcription_seconds?: number | null;
+  gemini_seconds?: number | null;
+  render_seconds?: number | null;
+  total_seconds?: number | null;
+  peak_ram_mb?: number | null;
   transcript_id: number | null;
   created_at: string;
   updated_at: string;
@@ -347,6 +389,7 @@ export interface PublishableClipItem {
   upload_progress: number;
   uploaded_video_id: string | null;
   uploaded_video_url: string | null;
+  uploaded_privacy_status?: string | null;
   scheduled_for_utc: string | null;
   scheduled_for_ist: string | null;
   error_message: string | null;

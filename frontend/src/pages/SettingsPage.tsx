@@ -29,7 +29,9 @@ import type {
   AllowedClipDuration,
   AllowedLanguage,
   DashboardSummaryResponse,
+  HardwareProfileResponse,
   HealthResponse,
+  ProcessingMode,
   PublishingSettings,
   SettingsStatusResponse,
   YouTubeOAuthStatusResponse,
@@ -85,6 +87,8 @@ export function SettingsPage() {
   const [summary, setSummary] = useState<DashboardSummaryResponse | null>(null);
   const [oauthStatus, setOauthStatus] = useState<YouTubeOAuthStatusResponse | null>(null);
   const [pubSettings, setPubSettings] = useState<PublishingSettings | null>(null);
+  const [hardware, setHardware] = useState<HardwareProfileResponse | null>(null);
+  const [savingMode, setSavingMode] = useState(false);
   const [sessionActive, setSessionActive] = useState(false);
 
   const [localPrefs, setLocalPrefs] = useState<LocalPrefs>(loadLocalPrefs);
@@ -101,12 +105,13 @@ export function SettingsPage() {
       const sessionRes = await api.ensureSession(signal).catch(() => null);
       setSessionActive(Boolean(sessionRes?.authenticated));
 
-      const [settingsRes, healthRes, summaryRes, oauthRes, pubRes] = await Promise.allSettled([
+      const [settingsRes, healthRes, summaryRes, oauthRes, pubRes, hwRes] = await Promise.allSettled([
         api.getSettingsStatus(signal),
         api.getHealth(signal),
         api.getDashboardSummary(signal),
         api.getYouTubeOAuthStatus(signal),
         api.getPublishingOverview(signal),
+        api.getHardwareProfile(signal),
       ]);
 
       if (settingsRes.status === "fulfilled") setSettings(settingsRes.value);
@@ -114,6 +119,7 @@ export function SettingsPage() {
       if (summaryRes.status === "fulfilled") setSummary(summaryRes.value);
       if (oauthRes.status === "fulfilled") setOauthStatus(oauthRes.value);
       if (pubRes.status === "fulfilled") setPubSettings(pubRes.value.settings);
+      if (hwRes.status === "fulfilled") setHardware(hwRes.value);
 
       setLastRefreshed(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
       if (isRefresh) {
@@ -561,6 +567,74 @@ export function SettingsPage() {
             <ReadonlyRow label="Video Format & Audio" desc="Universal streaming compatibility" value="MP4 (H.264 / AAC)" mono />
             <ReadonlyRow label="Default Aspect Ratio" desc="Center Crop or Blur Fit framing" value="9:16" mono />
             <ReadonlyRow label="Subtitles Engine" desc="Synchronized word-highlighted captions" value="ASS (libass)" mono />
+
+            {hardware && (
+              <div className="space-y-2 border-t border-white/[0.06] pt-3">
+                <p className="studio-eyebrow">Detected Hardware & Mode</p>
+                <ReadonlyRow
+                  label="CPU"
+                  desc={`${hardware.physical_cores} cores / ${hardware.logical_processors} threads`}
+                  value={hardware.cpu_model}
+                />
+                <ReadonlyRow
+                  label="System RAM"
+                  desc={`App RSS: ${hardware.process_rss_mb.toFixed(0)} MB (Peak ${hardware.process_peak_rss_mb.toFixed(0)} MB)`}
+                  value={`${hardware.available_ram_gb.toFixed(2)} / ${hardware.total_ram_gb.toFixed(2)} GB free`}
+                  mono
+                />
+                <ReadonlyRow
+                  label="GPU / CUDA"
+                  desc={hardware.cuda_available ? `${hardware.cuda_device_count} CUDA device(s)` : "CUDA unavailable — CPU/QSV mode"}
+                  value={hardware.gpus.join(", ") || "None detected"}
+                />
+                <ReadonlyRow
+                  label="Verified Encoder"
+                  desc={`Active workers: ${hardware.active_heavy_jobs}/${hardware.max_concurrent_jobs} (8 GB safe limit)`}
+                  value={hardware.recommended_encoder}
+                  mono
+                />
+
+                <div className="pt-1">
+                  <p className="studio-eyebrow mb-1.5">Processing Mode (Default: Fast)</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: "fast", label: "Fast Mode", sub: "Recommended" },
+                        { id: "balanced", label: "Balanced", sub: "beam=3" },
+                        { id: "high_quality", label: "High Quality", sub: "beam=5" },
+                      ] as Array<{ id: ProcessingMode; label: string; sub: string }>
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={savingMode}
+                        onClick={() => {
+                          setSavingMode(true);
+                          void api
+                            .updateProcessingSettings(opt.id)
+                            .then((saved) => {
+                              setHardware((prev) => (prev ? { ...prev, processing_mode: saved.processing_mode } : prev));
+                              setFeedback({ tone: "success", message: `Processing mode saved: ${opt.label}.` });
+                            })
+                            .catch((err) => {
+                              setFeedback({ tone: "error", message: err instanceof Error ? err.message : "Failed to save processing mode." });
+                            })
+                            .finally(() => setSavingMode(false));
+                        }}
+                        className={`rounded-xl border px-2 py-2 text-center transition ${
+                          hardware.processing_mode === opt.id
+                            ? "border-brand-cyan/70 bg-brand-cyan/18 text-white"
+                            : "border-white/[0.08] bg-studio-sidebar text-studio-muted hover:border-white/[0.16] hover:text-studio-white"
+                        }`}
+                      >
+                        <p className="text-[12px] font-semibold">{opt.label}</p>
+                        <p className="text-[9.5px] text-studio-dim">{opt.sub}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {pubSettings && (
               <div className="grid grid-cols-2 gap-3 border-t border-white/[0.06] pt-3">
